@@ -1,0 +1,23 @@
+[project]
+name = "kinecf"
+version = "0.2.0"
+description = "KineCF: Text-Guided Personalized 3D Human Motion Generation & Counterfactual Reasoning Platform"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+]
+
+[project.optional-dependencies]
+ml = [
+    "torch>=2.1.0",
+    "scipy>=1.11.0",
+    "einops>=0.7.0",
+    "smplx>=0.1.28",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"

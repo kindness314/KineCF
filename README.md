@@ -1,0 +1,131 @@
+# KineCF
+
+**Text-Guided Personalized 3D Human Motion Generation & Counterfactual Reasoning Platform**  
+基于文本引导的个性化三维人体运动生成与反事实推理实验平台
+
+`KineCF`（**Kine**matics + **C**ounter**F**actual）将「稀疏 IMU 个体动作重建 → 标准运动表示桥接 → 文本引导个性化生成 → 单变量反事实推理」整条链路解耦为 **4 个可插拔算法插槽** 和一个 **零依赖交互式双 3D 视口工作台**。
+
+---
+
+## 核心特性
+
+- **开箱即用的 3D 对比工作台**：仅需 Python 3.10+ 与 `numpy`，无外部 CDN 依赖；支持双屏同步对比、同屏骨架叠加、联动 3D 旋转/缩放、帧级时间轴、地面轨迹与障碍物显示、以及基于实测 3D 坐标的逐关节位移对比表。
+- **真实可逆的 HumanML3D (22 关节 / 263 维) 桥接器**：内置标准 263 维编码与 `recover_from_ric` 可逆解码（往返重建误差 `< 1e-4 m`），支持直接上传/预览外部 `.npy` / `.npz` 开源动捕文件。
+- **清晰的算法插槽契约**：四大模块全部通过抽象基类（`backend/adapters/base.py`）隔离，支持通过环境变量一键在 `Mock` 演示内核与真实深度学习模型之间切换，各成员可并行开发互不阻塞。
+
+---
+
+## 系统架构与插槽状态
+
+```text
+6-IMU 传感器 (.csv/.json) ──► [01_imu] 稀疏姿态重建 (PIP / PNP / GlobalPose)
+                                     │
+开源动捕 (.npy/.npz) ────────────► [02_format] SMPL ↔ HumanML3D 263维桥接 (已实装)
+                                     │
+个体画像 + 文本指令 ────────────► [03_personalize] 个性化运动生成 (SMooDi / LoRA-MDM)
+                                     │  (输出事实动作 Factual + 底层潜状态 z_T)
+单变量干预条件 ─────────────────► [04_counterfactual] 溯因 → 干预 → 预测 (DNO / SALAD / MotionCLR)
+                                     │
+                                     ▼
+                      双 3D 视口同步对比 & 逐关节实测位移评估
+```
+
+| 插槽编号 | 模块职责 | 当前默认实现 | 状态 | 推荐接入论文 |
+|---|---|---|---|---|
+| `01_imu` | 稀疏 6-IMU 三维姿态重建 | `MockIMUReconstructor` | `mock`（含模板） | `PIP` / `PNP` / `GlobalPose` |
+| `02_format` | SMPL ↔ HumanML3D (22 关节 / 263 维) | `HumanML3DFormatConverter` | **`real`（已实装）** | `HumanML3D` (CVPR 2022) |
+| `03_personalize` | 文本引导个性化运动生成 | `MockPersonalizedGenerator` | `mock`（含模板） | `SMooDi` / `LoRA-MDM` / `PersonaBooth` |
+| `04_counterfactual` | 反事实推理引擎（溯因 / 干预 / 预测） | `MockCounterfactualEngine` | `mock`（含模板） | `DNO` / `MotionCLR` / `SALAD` / `Diff-SCM` |
+
+完整调研文献清单与两套推荐组合方案见 [docs/PAPERS.md](./docs/PAPERS.md)。
+
+---
+
+## 快速开始
+
+### 1. 安装基础依赖并启动工作台（无需 GPU）
+
+```bash
+git clone https://github.com/kindness314/KineCF.git
+cd KineCF
+pip install -r requirements-shell.txt
+python app.py
+```
+
+启动后浏览器访问：`http://127.0.0.1:8000`（自定义端口：`python app.py --port 8080`）。
+
+### 2. 运行自动化测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+### 3. 切换真实算法适配器
+
+将某插槽替换为真实模型后（详见 [CONTRIBUTING.md](./CONTRIBUTING.md)），无需改动前端与 `app.py`，通过环境变量切换即可：
+
+```powershell
+# PowerShell
+$env:IMU_ADAPTER_IMU="pip"
+$env:IMU_ADAPTER_PERSONALIZE="smoodi"
+$env:IMU_ADAPTER_COUNTERFACTUAL="dno"
+python app.py
+```
+
+```bash
+# Linux / macOS
+IMU_ADAPTER_IMU=pip IMU_ADAPTER_PERSONALIZE=smoodi IMU_ADAPTER_COUNTERFACTUAL=dno python app.py
+```
+
+---
+
+## 目录结构
+
+```text
+KineCF/
+├── app.py                                # 零依赖 HTTP API 与静态前端服务入口
+├── pyproject.toml                        # 项目元信息与代码风格配置
+├── requirements-shell.txt                # 演示壳与格式桥接最小依赖
+├── requirements-ml.txt                   # 深度学习模型阶段参考依赖
+├── CONTRIBUTING.md                       # 团队协作、分支管理与真实模型接入规范
+├── docs/
+│   └── PAPERS.md                         # 核心调研论文索引与技术选型建议
+├── backend/
+│   ├── schemas.py                        # 统一数据协议（IMUSequence / MotionSequence / PersonaProfile）
+│   ├── pipeline.py                       # 核心流水线编排与实测三维坐标量化指标
+│   ├── registry.py                       # 算法插槽总注册表
+│   └── adapters/
+│       ├── base.py                       # 四大模块抽象基类契约
+│       ├── humanml3d_format.py           # [插槽 2 · real] HumanML3D 263 维编解码与 .npy/.npz 加载
+│       ├── kinematics.py                 # 仅 Mock 使用的程序化 22 关节运动学内核
+│       ├── mock_imu.py                   # [插槽 1 · mock]
+│       ├── mock_personalize.py           # [插槽 3 · mock]
+│       ├── mock_counterfactual.py        # [插槽 4 · mock]
+│       └── templates/                    # 各方向真实模型接入模板
+├── data/
+│   ├── sample_imu/                       # 内置 6-IMU 示例 CSV
+│   └── sample_motions/                   # 内置 HumanML3D (.npy) 与 SMPL (.npz) 示例动捕文件
+├── tests/
+│   └── test_pipeline.py                  # 格式往返精度、动捕解析与反事实流水线单元测试
+└── web/                                  # 浅色科研工作台前端（原生 HTML/CSS/JS + Canvas 3D）
+```
+
+---
+
+## HTTP API 约定
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| `/api/health` | `GET` | 服务健康检查 |
+| `/api/status` | `GET` | 返回四大插槽运行模式、已注册个体画像、示例数据文件清单 |
+| `/api/counterfactual` | `POST` | 执行事实生成 + 单变量反事实推演，返回双 22 关节序列、实测位移指标与调用日志 |
+| `/api/imu/upload` | `POST` | 上传 6-IMU CSV/JSON 数据，执行重建并注册个体画像 |
+| `/api/imu/load-sample` | `POST` | 加载 `data/sample_imu/` 下指定示例文件 |
+| `/api/motion/upload` | `POST` | 上传 `.npy`/`.npz`（Base64）动捕文件，经 HumanML3D 桥接解码并注册画像 |
+| `/api/motion/load-sample` | `POST` | 加载 `data/sample_motions/` 下指定示例动捕文件 |
+
+---
+
+## 协作指南
+
+欢迎团队成员按插槽并行开发，提交代码前请务必阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)。

@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light;
+
+  /* 中性浅色科研工作台表面系统 */
+  --bg-app: #f3f4f6;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8f9fb;
+  --bg-hover: #eef0f4;
+  --bg-stage: #f5f6f8;
+
+  /* 文字层级（均满足 WCAG AA/AAA 对比度） */
+  --ink-primary: #111827;
+  --ink-secondary: #374151;
+  --ink-muted: #5b6472;
+
+  /* 1px 细分割线 */
+  --border-subtle: #e5e7eb;
+  --border-strong: #cbd2dc;
+
+  /* 语义色：科研钴蓝（主操作/事实基准） + 赭红（反事实干预部位） */
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #1e40af;
+  --accent-primary-tint: #eff4ff;
+  --accent-primary-ink: #ffffff;
+
+  --cf-signal: #c2410c;
+  --cf-tint: #fff3ed;
+
+  --status-ok: #15803d;
+  --status-ok-bg: #f0fdf4;
+  --status-error: #b91c1c;
+  --status-error-bg: #fef2f2;
+
+  /* 3D 视口专用画布色 */
+  --canvas-bg: #f4f6f9;
+  --canvas-grid: #dfe4ec;
+  --canvas-axis: #c4ccd8;
+  --canvas-factual: #1d4ed8;
+  --canvas-cf: #334155;
+  --canvas-intervened: #c2410c;
+  --canvas-obstacle: #b91c1c;
+  --canvas-shadow: rgba(17, 24, 39, 0.14);
+
+  /* 字体与间距 */
+  --font-ui: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --dur-fast: 140ms;
+  --ease-ui: cubic-bezier(0.2, 0, 0, 1);
+}

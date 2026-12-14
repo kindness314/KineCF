@@ -1,0 +1,14 @@
+# 后续接入真实论文模型（PIP/PNP + SMooDi/LoRA-MDM + DNO/SALAD）的推荐依赖
+# 请根据本机 CUDA 版本单独安装对应的 PyTorch：https://pytorch.org/get-started/locally/
+# torch>=2.1.0
+# torchvision>=0.16.0
+
+numpy>=1.24.0
+scipy>=1.11.0
+einops>=0.7.0
+smplx>=0.1.28
+chumpy>=0.70
+
+# 可选：后续若需将 app.py 升级为异步高并发推理服务
+fastapi>=0.115.0
+uvicorn>=0.30.0

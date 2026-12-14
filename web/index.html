@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="个性化人体运动生成与反事实推理实验工作台。">
+  <title>KineCF · 个性化运动反事实推理工作台</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 class="brand-title">KineCF</h1>
+      <nav class="nav-tabs" role="tablist" aria-label="功能视图">
+        <button class="nav-tab" role="tab" id="tab-workbench" aria-selected="true" aria-controls="view-workbench" data-view="workbench">反事实对比</button>
+        <button class="nav-tab" role="tab" id="tab-imu" aria-selected="false" aria-controls="view-imu" data-view="imu">数据导入</button>
+        <button class="nav-tab" role="tab" id="tab-slots" aria-selected="false" aria-controls="view-slots" data-view="slots">算法接口</button>
+      </nav>
+    </div>
+    <div class="topbar-meta">
+      <span class="engine-status" id="global-mode-badge">Mock 演示内核</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 视图 1：反事实对比工作台 -->
+    <section class="view-panel" id="view-workbench" role="tabpanel" aria-labelledby="tab-workbench">
+      <div class="app-frame workbench-grid">
+        <!-- 左侧参数面板 -->
+        <aside class="inspector">
+          <div class="inspector-group">
+            <h2 class="group-title">运动基线</h2>
+            <div class="field">
+              <label class="field-label" for="persona-select">个体画像</label>
+              <select class="control-select" id="persona-select"></select>
+              <div class="trait-grid" id="persona-traits"></div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="prompt-input">文本指令</label>
+              <input class="control-input" id="prompt-input" type="text" value="向前平稳行走四秒" placeholder="输入动作描述">
+              <div class="quick-links" aria-label="常用动作">
+                <button type="button" class="quick-btn" data-prompt="向前平稳行走四秒">平稳行走</button>
+                <button type="button" class="quick-btn" data-prompt="沿直线匀速慢跑">匀速慢跑</button>
+                <button type="button" class="quick-btn" data-prompt="走两步后弯腰捡起地面物品">弯腰拾物</button>
+                <button type="button" class="quick-btn" data-prompt="原地完成深蹲训练">原地深蹲</button>
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label class="field-label" for="duration-input">时长 (s)</label>
+                <input class="control-input num" id="duration-input" type="number" min="2" max="8" step="0.5" value="4.0">
+              </div>
+              <div class="field">
+                <label class="field-label" for="seed-input">随机种子</label>
+                <input class="control-input num" id="seed-input" type="number" min="1" max="9999" step="1" value="42">
+              </div>
+            </div>
+          </div>
+
+          <div class="inspector-group">
+            <h2 class="group-title">反事实干预</h2>
+            <div class="field">
+              <label class="field-label" for="iv-kind">干预方式</label>
+              <select class="control-select" id="iv-kind">
+                <option value="joint_constraint">关节受限</option>
+                <option value="text_edit">局部动作替换</option>
+                <option value="swap_persona">个体风格切换</option>
+                <option value="trajectory_avoid">前方避障绕行</option>
+              </select>
+            </div>
+
+            <div class="field" id="iv-panel-joint">
+              <label class="field-label" for="iv-joint">受限部位</label>
+              <select class="control-select" id="iv-joint">
+                <option value="left_knee">左膝弯曲受限</option>
+                <option value="right_shoulder">右肩抬举受限</option>
+                <option value="spine">躯干前倾负荷</option>
+              </select>
+            </div>
+
+            <div class="field" id="iv-panel-edit" hidden>
+              <label class="field-label" for="iv-edit-action">局部动作</label>
+              <select class="control-select" id="iv-edit-action">
+                <option value="wave_right_hand">行进中右手挥手</option>
+                <option value="carry_box">双手屈肘端物</option>
+                <option value="turn_head_left">行进中向左转头</option>
+              </select>
+            </div>
+
+            <div class="field" id="iv-panel-swap" hidden>
+              <label class="field-label" for="iv-target-persona">目标个体</label>
+              <select class="control-select" id="iv-target-persona"></select>
+            </div>
+
+            <div class="row-2" id="iv-panel-obstacle" hidden>
+              <div class="field">
+                <label class="field-label" for="iv-obs-z">障碍距离 (m)</label>
+                <input class="control-input num" id="iv-obs-z" type="number" min="0.6" max="3.0" step="0.15" value="1.65">
+              </div>
+              <div class="field">
+                <label class="field-label" for="iv-obs-r">障碍半径 (m)</label>
+                <input class="control-input num" id="iv-obs-r" type="number" min="0.25" max="0.80" step="0.05" value="0.42">
+              </div>
+            </div>
+
+            <div class="field" id="iv-panel-strength">
+              <label class="field-label" for="iv-strength">
+                <span>干预强度</span>
+                <span class="num num--cf" id="iv-strength-val">0.75</span>
+              </label>
+              <input class="range-slider" id="iv-strength" type="range" min="0.15" max="1.0" step="0.05" value="0.75">
+            </div>
+          </div>
+
+          <div class="inspector-group">
+            <div class="action-row">
+              <button type="button" class="btn btn--primary" id="btn-run">运行推演</button>
+              <button type="button" class="btn" id="btn-reset-cam">重置视角</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 右侧 3D 对比舞台 -->
+        <div class="stage-col">
+          <div class="notice-bar" id="workbench-status" hidden></div>
+
+          <div class="stage-toolbar">
+            <div class="toolbar-left">
+              <div class="segmented" role="group" aria-label="视图模式">
+                <button type="button" class="seg-btn" id="btn-mode-split" aria-pressed="true">双屏对比</button>
+                <button type="button" class="seg-btn" id="btn-mode-overlay" aria-pressed="false">同屏叠加</button>
+              </div>
+              <label class="toggle-check">
+                <input type="checkbox" id="chk-trail" checked>
+                <span>地面轨迹</span>
+              </label>
+            </div>
+            <div class="toolbar-right">
+              <div class="legend">
+                <span class="legend-entry"><span class="swatch swatch--factual"></span>事实基准</span>
+                <span class="legend-entry"><span class="swatch swatch--cf"></span>受干预部位</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="viewport-grid" id="viewport-grid">
+            <div class="viewport-pane">
+              <div class="viewport-header">
+                <span class="vp-label vp-label--factual" id="left-vp-title">事实基准 (Factual)</span>
+                <span class="num num--muted" id="left-vp-meta">--</span>
+              </div>
+              <div class="canvas-box">
+                <canvas class="viewport-canvas" id="canvas-factual" aria-label="事实基准三维骨架"></canvas>
+                <span class="vp-footnote">拖拽旋转 / 滚轮缩放 / 双击复原</span>
+              </div>
+            </div>
+
+            <div class="viewport-pane viewport-pane--cf">
+              <div class="viewport-header">
+                <span class="vp-label vp-label--cf" id="right-vp-title">反事实结果 (Counterfactual)</span>
+                <span class="num num--muted" id="right-vp-meta">--</span>
+              </div>
+              <div class="canvas-box">
+                <canvas class="viewport-canvas" id="canvas-cf" aria-label="反事实三维骨架"></canvas>
+                <span class="vp-footnote">橙红色标记受干预关节点</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 同步播放条（使用标准 SVG 矢量图标） -->
+          <div class="playback-bar">
+            <div class="playback-controls">
+              <button type="button" class="btn btn--icon" id="btn-prev" title="上一帧" aria-label="上一帧">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5L6 8l4.5 4.5"/><path d="M5 3.5v9"/></svg>
+              </button>
+              <button type="button" class="btn btn--icon" id="btn-play" title="播放或暂停" aria-label="播放或暂停">
+                <svg id="icon-pause" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3" width="3.2" height="10" rx="0.8"/><rect x="9.3" y="3" width="3.2" height="10" rx="0.8"/></svg>
+                <svg id="icon-play" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" hidden><path d="M4.5 3.2L13 8l-8.5 4.8V3.2z"/></svg>
+              </button>
+              <button type="button" class="btn btn--icon" id="btn-step" title="下一帧" aria-label="下一帧">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5L10 8l-4.5 4.5"/><path d="M11 3.5v9"/></svg>
+              </button>
+            </div>
+            <input class="range-slider" id="frame-slider" type="range" min="0" max="79" value="0" aria-label="帧进度">
+            <span class="num" id="frame-counter">00 / 80  0.00s</span>
+            <select class="control-select speed-select num" id="speed-select" aria-label="播放倍速">
+              <option value="0.5">0.5x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.5">1.5x</option>
+            </select>
+          </div>
+
+          <!-- 底部紧凑量化与日志区 -->
+          <div class="bottom-bar">
+            <div class="sub-tabs" role="tablist" aria-label="分析详情">
+              <button type="button" class="sub-tab" role="tab" id="subtab-joints" aria-selected="true" data-subtab="joints">关节位移</button>
+              <button type="button" class="sub-tab" role="tab" id="subtab-trace" aria-selected="false" data-subtab="trace">调用日志</button>
+            </div>
+            <div class="summary-readout">
+              <span class="readout-item">干预均差 <span class="num num--cf" id="m-iv-mean">--</span></span>
+              <span class="readout-item">峰值 <span class="num num--cf" id="m-iv-peak">--</span></span>
+              <span class="readout-item">未干预漂移 <span class="num num--factual" id="m-non-iv">--</span></span>
+              <span class="readout-item">根轨偏移 <span class="num" id="m-root-delta">--</span></span>
+            </div>
+          </div>
+
+          <div class="bottom-body">
+            <div class="sub-panel" id="subpanel-joints">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>关节点</th>
+                    <th>状态</th>
+                    <th>平均位移</th>
+                    <th>峰值位移</th>
+                    <th>幅度分布</th>
+                  </tr>
+                </thead>
+                <tbody id="joint-diff-tbody">
+                  <tr><td colspan="5">运行推演后显示各关节实测位移。</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="sub-panel" id="subpanel-trace" hidden>
+              <table class="data-table trace-table">
+                <thead>
+                  <tr>
+                    <th>流水线阶段</th>
+                    <th>挂载适配器</th>
+                    <th>模式</th>
+                    <th>耗时</th>
+                    <th>说明</th>
+                  </tr>
+                </thead>
+                <tbody id="pipeline-trace-tbody">
+                  <tr><td colspan="5">尚未执行推演。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 2：IMU 数据导入 -->
+    <section class="view-panel" id="view-imu" role="tabpanel" aria-labelledby="tab-imu" hidden>
+      <div class="app-frame imu-grid">
+        <aside class="inspector">
+          <div class="inspector-group">
+            <h2 class="group-title">导入 IMU 或开源动捕文件</h2>
+            <p class="group-hint">支持 6-IMU（csv / json）或标准 HumanML3D (T, 263) / SMPL (T, 22, 3) 动捕文件（npy / npz）。</p>
+            <div class="field">
+              <label class="field-label" for="imu-label-input">画像名称</label>
+              <input class="control-input" id="imu-label-input" type="text" placeholder="例如：受试者_步态测试">
+            </div>
+            <div class="field">
+              <label class="field-label" for="imu-file-input">数据文件</label>
+              <input class="control-input control-file" id="imu-file-input" type="file" accept=".csv,.json,.npy,.npz">
+            </div>
+            <button type="button" class="btn btn--primary" id="btn-upload-imu" style="width:100%">解析并注册画像</button>
+          </div>
+
+          <div class="inspector-group">
+            <h2 class="group-title">内置示例：6-IMU 传感器</h2>
+            <p class="group-hint">位于 data/sample_imu，测试插槽 1 重建链路。</p>
+            <div class="imu-sample-list" id="sample-imu-list"></div>
+          </div>
+
+          <div class="inspector-group">
+            <h2 class="group-title">内置示例：HumanML3D / SMPL 动捕</h2>
+            <p class="group-hint">位于 data/sample_motions，测试插槽 2 真实 263 维解码。</p>
+            <div class="imu-sample-list" id="sample-motion-list"></div>
+          </div>
+        </aside>
+
+        <div class="stage-col">
+          <div class="notice-bar" id="imu-status" hidden></div>
+          <div class="viewport-header">
+            <span class="vp-label vp-label--factual">IMU 重建预览</span>
+            <span class="num num--muted" id="imu-preview-meta">未导入</span>
+          </div>
+          <div class="canvas-box">
+            <canvas class="viewport-canvas" id="canvas-imu-preview" aria-label="IMU 重建参考动作预览"></canvas>
+            <span class="vp-footnote">导入后可在“反事实对比”页直接选用</span>
+          </div>
+          <div class="bottom-body">
+            <table class="data-table trace-table">
+              <thead>
+                <tr>
+                  <th>阶段</th>
+                  <th>适配器</th>
+                  <th>模式</th>
+                  <th>耗时</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody id="imu-trace-tbody">
+                <tr><td colspan="5">选择示例或上传文件以测试 IMU 重建链路。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 3：算法接口状态 -->
+    <section class="view-panel" id="view-slots" role="tabpanel" aria-labelledby="tab-slots" hidden>
+      <div class="app-frame">
+        <div class="slots-body">
+          <h2 class="group-title">预留算法插槽状态</h2>
+          <p class="group-hint">各模块通过 backend/adapters/base.py 中的抽象基类解耦，替换真实模型无需改动前端。</p>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>插槽</th>
+                <th>职责</th>
+                <th>当前适配器</th>
+                <th>运行模式</th>
+                <th>推荐对应论文</th>
+              </tr>
+            </thead>
+            <tbody id="slots-tbody">
+              <tr><td colspan="5">读取中…</td></tr>
+            </tbody>
+          </table>
+
+          <pre class="code-snippet"><code># 替换真实模型只需 3 步（无需修改 web/ 与 app.py）：
+# 1. 在 backend/adapters/ 下继承 backend/adapters/base.py 中对应 Base* 类并设置 mode = "real"
+# 2. 在 backend/registry.py 注册新适配器（如 IMU_ADAPTERS["pip"] = PIPReconstructor）
+# 3. 启动时指定环境变量切换：
+#    $env:IMU_ADAPTER_IMU="pip"; $env:IMU_ADAPTER_PERSONALIZE="smoodi"; python app.py</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
