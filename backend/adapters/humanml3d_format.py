@@ -120,10 +120,11 @@ def joints_to_humanml3d_263(joints: np.ndarray) -> Tuple[np.ndarray, dict]:
     canon = _rot_y_batch(canon, np.full((t_len, 22), -init_yaw))
     yaw = yaw_raw - init_yaw
 
-    # 1. 根角速度 [0]
+    # 1. 根角速度 [0]（严格对齐官方 HumanML3D 半角四元数约定：r_rot_vel = -0.5 * Δyaw）
     r_rot_vel = np.zeros((t_len, 1), dtype=np.float64)
     if t_len > 1:
-        r_rot_vel[:-1, 0] = yaw[1:] - yaw[:-1]
+        delta_yaw = yaw[1:] - yaw[:-1]
+        r_rot_vel[:-1, 0] = np.arcsin(np.clip(np.sin(-0.5 * delta_yaw), -1.0, 1.0))
 
     # 2. 根局部 XZ 线速度 [1:3]
     r_linear_vel = np.zeros((t_len, 2), dtype=np.float64)
@@ -174,28 +175,40 @@ def joints_to_humanml3d_263(joints: np.ndarray) -> Tuple[np.ndarray, dict]:
     return features, transform
 
 
-def recover_from_ric_263(features: np.ndarray, center_z: bool = False) -> np.ndarray:
-    """将 HumanML3D (T, 263) 特征精确还原为 (T, 22, 3) 全局三维关节点坐标。"""
+def recover_from_ric_263(
+    features: np.ndarray,
+    center_z: bool = False,
+    official_half_angle: bool = True,
+) -> np.ndarray:
+    """将 HumanML3D (T, 263) 特征精确还原为 (T, 22, 3) 全局三维关节点坐标。
+
+    参数:
+        features: 形状 (T, 263) 的未归一化 HumanML3D 特征数组。
+        center_z: 是否将根轨迹 Z 轴中点居中以便 3D 视口展示。
+        official_half_angle: 默认 True，严格遵循官方 HumanML3D `recover_root_rot_pos`
+            四元数半角逆旋转约定（world_yaw = -2 * cumsum(feat[:, 0])）。
+    """
     feat = np.asarray(features, dtype=np.float64)
     if feat.ndim != 2 or feat.shape[1] != 263:
         raise ValueError(f"期望 HumanML3D 特征形状为 (T, 263)，实际收到 {feat.shape}")
     t_len = feat.shape[0]
 
-    # 积分恢复每帧根朝向角 yaw
+    # 积分恢复每帧根朝向角 yaw（与官方 qrot(qinv([cos(a), 0, sin(a), 0]), v) 等价）
     r_rot_ang = np.zeros((t_len,), dtype=np.float64)
     if t_len > 1:
         r_rot_ang[1:] = np.cumsum(feat[:-1, 0])
+    world_yaw = -2.0 * r_rot_ang if official_half_angle else r_rot_ang
 
     # 积分恢复每帧根位置 (x, y, z)
     r_pos = np.zeros((t_len, 3), dtype=np.float64)
     r_pos[:, 1] = feat[:, 3]
     if t_len > 1:
-        world_delta_xz = _rot_y_2d(feat[:-1, 1:3], r_rot_ang[:-1])
+        world_delta_xz = _rot_y_2d(feat[:-1, 1:3], world_yaw[:-1])
         r_pos[1:, [0, 2]] = np.cumsum(world_delta_xz, axis=0)
 
     # 恢复 21 个非根关节全局坐标
     ric = feat[:, 4:67].reshape(t_len, 21, 3)
-    world_non_root = _rot_y_batch(ric, r_rot_ang[:, None])
+    world_non_root = _rot_y_batch(ric, world_yaw[:, None])
     world_non_root[:, :, 0] += r_pos[:, 0:1]
     world_non_root[:, :, 2] += r_pos[:, 2:3]
 
@@ -204,6 +217,26 @@ def recover_from_ric_263(features: np.ndarray, center_z: bool = False) -> np.nda
         z_mid = 0.5 * (joints[0, 0, 2] + joints[-1, 0, 2])
         joints[:, :, 2] -= z_mid
     return joints
+
+
+def normalize_humanml3d_263(
+    features: np.ndarray, mean: np.ndarray, std: np.ndarray
+) -> np.ndarray:
+    """使用官方 HumanML3D Mean.npy / Std.npy 做 Z-score 归一化（供 SMooDi / MDM / DNO 输入）。"""
+    feat = np.asarray(features, dtype=np.float32)
+    m = np.asarray(mean, dtype=np.float32)
+    s = np.maximum(np.asarray(std, dtype=np.float32), 1e-6)
+    return (feat - m) / s
+
+
+def denormalize_humanml3d_263(
+    features_norm: np.ndarray, mean: np.ndarray, std: np.ndarray
+) -> np.ndarray:
+    """使用官方 HumanML3D Mean.npy / Std.npy 反归一化回物理尺度 263 维特征（供 recover_from_ric 解码）。"""
+    feat = np.asarray(features_norm, dtype=np.float32)
+    m = np.asarray(mean, dtype=np.float32)
+    s = np.asarray(std, dtype=np.float32)
+    return feat * s + m
 
 
 def load_motion_from_numpy_bytes(filename: str, raw_bytes: bytes, fps: int = 20) -> MotionSequence:

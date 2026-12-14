@@ -743,6 +743,26 @@ select:focus-visible {
   padding: 16px 20px 20px;
 }
 
+.slots-section-title {
+  margin-top: 22px;
+}
+
+.route-hint {
+  margin-top: 2px;
+  padding: 6px 8px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.btn--xs {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
 .code-snippet {
   margin: 14px 0 0;
   padding: 12px 14px;

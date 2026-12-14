@@ -40,7 +40,8 @@
 
 1. **复制模板**：从 `backend/adapters/templates/` 复制你负责模块的模板到 `backend/adapters/`：
    - 插槽 1（IMU 重建）：`pip_imu_template.py` → `backend/adapters/pip_imu.py`
-   - 插槽 3（个性化生成）：`smoodi_personalize_template.py` → `backend/adapters/smoodi_personalize.py`
+   - 插槽 3（模式 A · 零样本个性化）：`smoodi_personalize_template.py` → `backend/adapters/smoodi_personalize.py`
+   - 插槽 3（模式 B · 轻量 LoRA 个性化）：`lora_mdm_personalize_template.py` → `backend/adapters/lora_mdm_personalize.py`
    - 插槽 4（反事实推理）：`dno_counterfactual_template.py` → `backend/adapters/dno_counterfactual.py`
 2. **遵守统一数据契约**：
    - 坐标系：**右手系、Y 轴朝上、单位米、地面为 `y = 0`**；

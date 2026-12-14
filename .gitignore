@@ -32,7 +32,8 @@ data/smpl/
 # 本地参考论文 PDF 与个人沟通资料（防大文件与隐私泄露；精简文献索引见 docs/PAPERS.md）
 资料/
 
-# 本地调试与工具临时产物
+# 本地调试与评测导出临时产物
+results/
 .hallmark/
 .tmp_*/
 *.log

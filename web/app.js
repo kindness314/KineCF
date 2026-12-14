@@ -412,6 +412,8 @@
   const state = {
     view: "workbench",
     subtab: "joints",
+    activeMode: "zeroshot_cascade",
+    engineModes: [],
     personas: [],
     slots: [],
     sampleFiles: [],
@@ -440,9 +442,13 @@
     },
     subpanels: {
       joints: document.getElementById("subpanel-joints"),
+      physics: document.getElementById("subpanel-physics"),
       trace: document.getElementById("subpanel-trace"),
     },
     modeBadge: document.getElementById("global-mode-badge"),
+    engineModeSelect: document.getElementById("engine-mode-select"),
+    engineRouteHint: document.getElementById("engine-route-hint"),
+    modesTbody: document.getElementById("modes-tbody"),
     personaSelect: document.getElementById("persona-select"),
     personaTraits: document.getElementById("persona-traits"),
     promptInput: document.getElementById("prompt-input"),
@@ -456,6 +462,7 @@
     ivObsR: document.getElementById("iv-obs-r"),
     ivStrength: document.getElementById("iv-strength"),
     ivStrengthVal: document.getElementById("iv-strength-val"),
+    ivQuality: document.getElementById("iv-quality"),
     ivPanelJoint: document.getElementById("iv-panel-joint"),
     ivPanelEdit: document.getElementById("iv-panel-edit"),
     ivPanelSwap: document.getElementById("iv-panel-swap"),
@@ -463,6 +470,8 @@
     ivPanelStrength: document.getElementById("iv-panel-strength"),
     btnRun: document.getElementById("btn-run"),
     btnResetCam: document.getElementById("btn-reset-cam"),
+    btnExportNpy: document.getElementById("btn-export-npy"),
+    btnExportJson: document.getElementById("btn-export-json"),
     btnModeSplit: document.getElementById("btn-mode-split"),
     btnModeOverlay: document.getElementById("btn-mode-overlay"),
     chkTrail: document.getElementById("chk-trail"),
@@ -482,11 +491,14 @@
     mIvMean: document.getElementById("m-iv-mean"),
     mIvPeak: document.getElementById("m-iv-peak"),
     mNonIv: document.getElementById("m-non-iv"),
+    mIsolation: document.getElementById("m-isolation"),
     mRootDelta: document.getElementById("m-root-delta"),
     jointDiffTbody: document.getElementById("joint-diff-tbody"),
+    physicsEvalTbody: document.getElementById("physics-eval-tbody"),
     pipelineTraceTbody: document.getElementById("pipeline-trace-tbody"),
     imuLabelInput: document.getElementById("imu-label-input"),
     imuFileInput: document.getElementById("imu-file-input"),
+    chkImuCalib: document.getElementById("chk-imu-calib"),
     btnUploadImu: document.getElementById("btn-upload-imu"),
     sampleImuList: document.getElementById("sample-imu-list"),
     sampleMotionList: document.getElementById("sample-motion-list"),
@@ -603,21 +615,128 @@
       .join("");
   }
 
+  function getActiveModeSpec() {
+    return state.engineModes.find((m) => m.mode_id === state.activeMode) || state.engineModes[0] || null;
+  }
+
+  function renderEngineModeControls() {
+    if (!state.engineModes.length || !els.engineModeSelect) return;
+    els.engineModeSelect.innerHTML = "";
+    for (const m of state.engineModes) {
+      const opt = document.createElement("option");
+      opt.value = m.mode_id;
+      opt.textContent = m.label;
+      els.engineModeSelect.appendChild(opt);
+    }
+    els.engineModeSelect.value = state.activeMode;
+    renderRouteHint();
+    renderModesTable();
+  }
+
+  function escapeHtml(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  let runSeq = 0;
+  let activeRunController = null;
+
+  function renderRouteHint() {
+    if (!els.engineRouteHint) return;
+    const spec = getActiveModeSpec();
+    if (!spec) {
+      els.engineRouteHint.textContent = "";
+      return;
+    }
+    const kind = els.ivKind.value;
+    const route = spec.routes && spec.routes[kind];
+    if (!route) {
+      els.engineRouteHint.textContent = spec.description;
+      return;
+    }
+    const fbTag = route.fallback_to_mock || spec.personalize?.fallback_to_mock
+      ? "（Mock 兜底演示）"
+      : "（真实模型）";
+    const presetMap = { fast: "50步", balanced: "150步", high: "250步" };
+    const stepTag = els.ivQuality && route.target === "dno"
+      ? ` · DNO ${presetMap[els.ivQuality.value] || "150步"}`
+      : "";
+    els.engineRouteHint.textContent = `${route.strategy}${stepTag}${fbTag}`;
+  }
+
+  function renderModesTable() {
+    if (!els.modesTbody || !state.engineModes.length) return;
+    const readinessMap = {
+      real_full: { text: "真实全链路就绪", cls: "role-text--cf" },
+      real_partial: { text: "部分真实 + Mock 兜底", cls: "role-text--cf" },
+      mock_fallback: { text: "Mock 兜底（待接权重）", cls: "role-text" },
+    };
+    els.modesTbody.innerHTML = state.engineModes
+      .map((m) => {
+        const isCurrent = m.mode_id === state.activeMode;
+        const st = readinessMap[m.readiness] || readinessMap.mock_fallback;
+        const btnHtml = isCurrent
+          ? `<span class="role-text--cf">当前启用</span>`
+          : `<button type="button" class="btn btn--xs" data-switch-mode="${escapeHtml(m.mode_id)}">切换</button>`;
+        return `<tr>
+          <td><strong>${escapeHtml(m.label)}</strong></td>
+          <td class="num">${escapeHtml(m.backbone)}</td>
+          <td>${escapeHtml(m.cold_start)}</td>
+          <td><span class="${st.cls}">${st.text}</span></td>
+          <td>${btnHtml}</td>
+        </tr>`;
+      })
+      .join("");
+
+    els.modesTbody.querySelectorAll("[data-switch-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => switchEngineMode(btn.dataset.switchMode));
+    });
+  }
+
+  async function switchEngineMode(modeId) {
+    if (!modeId || modeId === state.activeMode) return;
+    try {
+      const resp = await fetch("/api/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ engine_mode: modeId }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      state.activeMode = data.active_mode || modeId;
+      state.engineModes = data.engine_modes || state.engineModes;
+      state.slots = data.slots || state.slots;
+      renderEngineModeControls();
+      renderSlotsTable();
+      await runCounterfactual();
+    } catch (err) {
+      setStatus(els.workbenchStatus, `切换推理模式失败：${err.message}`, "error");
+    }
+  }
+
   function renderSlotsTable() {
     if (!state.slots.length) return;
     const realCount = state.slots.filter((s) => s.mode === "real").length;
-    els.modeBadge.textContent = realCount > 0 ? `已接入 ${realCount}/4 真实模型` : "Mock 演示内核";
+    const spec = getActiveModeSpec();
+    const modePrefix = spec ? `${spec.short_label} · ` : "";
+    els.modeBadge.textContent = realCount > 0
+      ? `${modePrefix}真实 ${realCount}/4`
+      : `${modePrefix}Mock 演示内核`;
 
     els.slotsTbody.innerHTML = state.slots
       .map((s) => {
         const cls = s.mode === "real" ? "role-text--cf" : "role-text";
         const modeTxt = s.mode === "real" ? "真实模型" : "Mock 占位";
         return `<tr>
-          <td class="num">${s.slot_id}</td>
-          <td>${s.title}</td>
-          <td class="num">${s.name}</td>
+          <td class="num">${escapeHtml(s.slot_id)}</td>
+          <td>${escapeHtml(s.title)}</td>
+          <td class="num">${escapeHtml(s.name)}</td>
           <td><span class="${cls}">${modeTxt}</span></td>
-          <td>${s.paper_ref}</td>
+          <td>${escapeHtml(s.paper_ref)}</td>
         </tr>`;
       })
       .join("");
@@ -660,11 +779,14 @@
       const resp = await fetch("/api/status");
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
+      state.activeMode = data.active_mode || state.activeMode;
+      state.engineModes = data.engine_modes || [];
       state.slots = data.slots || [];
       state.personas = data.personas || [];
       state.sampleFiles = data.sample_imu_files || [];
       state.sampleMotions = data.sample_motion_files || [];
       populatePersonas();
+      renderEngineModeControls();
       renderSlotsTable();
       renderSampleImuButtons();
     } catch (err) {
@@ -673,10 +795,18 @@
   }
 
   async function runCounterfactual() {
+    const seq = ++runSeq;
+    if (activeRunController) {
+      activeRunController.abort();
+    }
+    const controller = new AbortController();
+    activeRunController = controller;
+
     els.btnRun.disabled = true;
     els.btnRun.textContent = "计算中…";
 
     const payload = {
+      engine_mode: state.activeMode,
       prompt: els.promptInput.value.trim() || "向前平稳行走四秒",
       persona_id: els.personaSelect.value,
       duration_sec: parseFloat(els.durationInput.value) || 4.0,
@@ -690,6 +820,7 @@
         obstacle_z: parseFloat(els.ivObsZ.value) || 1.65,
         obstacle_radius: parseFloat(els.ivObsR.value) || 0.42,
         strength: parseFloat(els.ivStrength.value) || 0.75,
+        quality_preset: els.ivQuality ? els.ivQuality.value : "balanced",
       },
     };
 
@@ -698,9 +829,11 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      if (seq !== runSeq) return;
 
       state.result = data;
       state.frameIdx = 0;
@@ -714,10 +847,14 @@
       setStatus(els.workbenchStatus, "", "info");
       renderFrame();
     } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (seq !== runSeq) return;
       setStatus(els.workbenchStatus, `推演失败：${err.message}`, "error");
     } finally {
-      els.btnRun.disabled = false;
-      els.btnRun.textContent = "运行推演";
+      if (seq === runSeq) {
+        els.btnRun.disabled = false;
+        els.btnRun.textContent = "运行推演";
+      }
     }
   }
 
@@ -726,11 +863,16 @@
     els.mIvMean.textContent = `${Number(m.intervened_mean_disp_cm || 0).toFixed(2)} cm`;
     els.mIvPeak.textContent = `${Number(m.intervened_peak_disp_cm || 0).toFixed(2)} cm`;
     els.mNonIv.textContent = `${Number(m.unintervened_drift_cm || 0).toFixed(2)} cm`;
+    if (els.mIsolation) {
+      const localIso = m.local_isolation_ratio ?? m.isolation_ratio ?? 0;
+      els.mIsolation.textContent = `${Number(localIso).toFixed(1)}x`;
+    }
     els.mRootDelta.textContent = `${Number(m.root_xz_delta_cm || 0).toFixed(2)} cm`;
 
     els.leftVpMeta.textContent = `${data.persona.label}  ${data.factual.num_frames} 帧`;
     const ivText = INTERVENTION_LABELS[data.intervention.kind] || data.intervention.kind;
-    els.rightVpMeta.textContent = `${ivText}  seed ${data.seed}`;
+    const modeTag = data.routing_decision?.short_label ? `${data.routing_decision.short_label} · ` : "";
+    els.rightVpMeta.textContent = `${modeTag}${ivText}  seed ${data.seed}`;
 
     const diffs = (m.joint_diffs || []).slice(0, 8);
     const maxPeak = Math.max(1, ...diffs.map((r) => r.peak_cm));
@@ -744,7 +886,7 @@
         const fillCls = row.intervened ? "delta-bar-fill delta-bar-fill--cf" : "delta-bar-fill";
         const zh = JOINT_LABELS_ZH[row.name] || row.name;
         return `<tr class="${trCls}">
-          <td>${zh} <span class="num num--muted">${row.name}</span></td>
+          <td>${escapeHtml(zh)} <span class="num num--muted">${escapeHtml(row.name)}</span></td>
           <td>${role}</td>
           <td class="num">${row.mean_cm.toFixed(2)} cm</td>
           <td class="num">${row.peak_cm.toFixed(2)} cm</td>
@@ -753,7 +895,49 @@
       })
       .join("");
 
+    renderPhysicsTable(m);
     renderTraceRows(els.pipelineTraceTbody, data.pipeline_trace || []);
+  }
+
+  function renderPhysicsTable(m) {
+    if (!els.physicsEvalTbody) return;
+    const fp = m.factual_physics || {};
+    const cp = m.cf_physics || {};
+    const kd = m.kinematic_deltas || {};
+    const fmtDelta = (v, unit) => `${v >= 0 ? "+" : ""}${Number(v).toFixed(2)} ${unit}`;
+
+    const rows = [
+      ["局部未干预漂移 (根不变)", "0.00 cm", `${Number(m.local_unintervened_drift_cm || 0).toFixed(2)} cm`, `隔离度 ${Number(m.local_isolation_ratio || 0).toFixed(1)}x`],
+      ["脚滑步率 (Foot Skating)", `${Number(fp.foot_skating_ratio_pct || 0).toFixed(1)}%`, `${Number(cp.foot_skating_ratio_pct || 0).toFixed(1)}%`, fmtDelta((cp.foot_skating_ratio_pct || 0) - (fp.foot_skating_ratio_pct || 0), "%")],
+      ["最大地面穿透 (Penetration)", `${Number(fp.max_ground_penetration_cm || 0).toFixed(2)} cm`, `${Number(cp.max_ground_penetration_cm || 0).toFixed(2)} cm`, fmtDelta((cp.max_ground_penetration_cm || 0) - (fp.max_ground_penetration_cm || 0), "cm")],
+      ["骨长抖动标准差 (Bone Std)", `${Number(fp.bone_length_std_mm || 0).toFixed(2)} mm`, `${Number(cp.bone_length_std_mm || 0).toFixed(2)} mm`, fmtDelta((cp.bone_length_std_mm || 0) - (fp.bone_length_std_mm || 0), "mm")],
+      ["平滑度均值 (Jerk)", `${Number(fp.mean_jerk_m_s3 || 0).toFixed(1)} m/s³`, `${Number(cp.mean_jerk_m_s3 || 0).toFixed(1)} m/s³`, fmtDelta((cp.mean_jerk_m_s3 || 0) - (fp.mean_jerk_m_s3 || 0), "m/s³")],
+      ["左膝最大屈曲角", `${Number(fp.left_knee_max_flex_deg || 0).toFixed(1)}°`, `${Number(cp.left_knee_max_flex_deg || 0).toFixed(1)}°`, fmtDelta(kd.left_knee_max_flex_delta_deg || 0, "°")],
+      ["右肩最大抬举角", `${Number(fp.right_shoulder_max_elev_deg || 0).toFixed(1)}°`, `${Number(cp.right_shoulder_max_elev_deg || 0).toFixed(1)}°`, fmtDelta(kd.right_shoulder_max_elev_delta_deg || 0, "°")],
+      ["躯干平均前倾角", `${Number(fp.spine_mean_lean_deg || 0).toFixed(1)}°`, `${Number(cp.spine_mean_lean_deg || 0).toFixed(1)}°`, fmtDelta(kd.spine_mean_lean_delta_deg || 0, "°")],
+    ];
+
+    if (m.obstacle_eval) {
+      const ob = m.obstacle_eval;
+      const verdict = ob.avoidance_success
+        ? `<span class="role-text--cf">避障成功 (0 碰撞帧)</span>`
+        : `<span class="role-text">发生碰撞 (${Number(ob.cf_collision_frames)} 帧)</span>`;
+      rows.unshift([
+        "障碍物最小净距",
+        `${Number(ob.factual_min_clearance_cm).toFixed(1)} cm`,
+        `${Number(ob.cf_min_clearance_cm).toFixed(1)} cm`,
+        verdict,
+      ]);
+    }
+
+    els.physicsEvalTbody.innerHTML = rows
+      .map(([name, fv, cv, dv]) => `<tr>
+        <td>${escapeHtml(name)}</td>
+        <td class="num">${escapeHtml(fv)}</td>
+        <td class="num">${escapeHtml(cv)}</td>
+        <td class="num">${dv.startsWith("<span") ? dv : escapeHtml(dv)}</td>
+      </tr>`)
+      .join("");
   }
 
   function renderTraceRows(tbody, traces) {
@@ -762,11 +946,11 @@
       .map((t) => {
         const modeLabel = t.mode === "real" ? "真实" : "Mock";
         return `<tr>
-          <td class="num">${t.stage}</td>
-          <td class="num">${t.adapter_name}</td>
+          <td class="num">${escapeHtml(t.stage)}</td>
+          <td class="num">${escapeHtml(t.adapter_name)}</td>
           <td>${modeLabel}</td>
           <td class="num">${Number(t.latency_ms).toFixed(2)} ms</td>
-          <td>${t.note}</td>
+          <td>${escapeHtml(t.note)}</td>
         </tr>`;
       })
       .join("");
@@ -802,6 +986,7 @@
             filename: file.name,
             label: els.imuLabelInput.value.trim() || undefined,
             content_b64: b64,
+            apply_tpose_calib: Boolean(els.chkImuCalib && els.chkImuCalib.checked),
           }),
         });
       } else {
@@ -813,6 +998,7 @@
             filename: file.name,
             label: els.imuLabelInput.value.trim() || undefined,
             content,
+            apply_tpose_calib: Boolean(els.chkImuCalib && els.chkImuCalib.checked),
           }),
         });
       }
@@ -832,7 +1018,10 @@
       const resp = await fetch("/api/imu/load-sample", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename }),
+        body: JSON.stringify({
+          filename,
+          apply_tpose_calib: Boolean(els.chkImuCalib && els.chkImuCalib.checked),
+        }),
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
@@ -1001,8 +1190,15 @@
       });
     });
 
+    if (els.engineModeSelect) {
+      els.engineModeSelect.addEventListener("change", () => {
+        switchEngineMode(els.engineModeSelect.value);
+      });
+    }
+
     els.ivKind.addEventListener("change", () => {
       updateInterventionVisibility();
+      renderRouteHint();
       runCounterfactual();
     });
 
@@ -1014,7 +1210,54 @@
       els.ivStrengthVal.textContent = Number(els.ivStrength.value).toFixed(2);
     });
 
+    if (els.ivQuality) {
+      els.ivQuality.addEventListener("change", () => {
+        renderRouteHint();
+      });
+    }
+
     els.btnRun.addEventListener("click", runCounterfactual);
+
+    async function downloadMotionExport(target, fmt) {
+      if (!state.result) {
+        setStatus(els.workbenchStatus, "请先运行推演后再导出结果。", "error");
+        return;
+      }
+      const rid = state.result.result_id ? `&result_id=${encodeURIComponent(state.result.result_id)}` : "";
+      const url = `/api/export/motion?target=${encodeURIComponent(target)}&format=${encodeURIComponent(fmt)}${rid}`;
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          let errMsg = `HTTP ${resp.status}`;
+          try {
+            const errJson = await resp.json();
+            if (errJson.error) errMsg = errJson.error;
+          } catch (_) {}
+          throw new Error(errMsg);
+        }
+        const blob = await resp.blob();
+        const disp = resp.headers.get("Content-Disposition") || "";
+        const m = disp.match(/filename="([^"]+)"/);
+        const fname = m ? m[1] : `kinecf_${target}.${fmt}`;
+        const a = document.createElement("a");
+        const objUrl = URL.createObjectURL(blob);
+        a.href = objUrl;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(objUrl);
+      } catch (err) {
+        setStatus(els.workbenchStatus, `导出失败：${err.message}`, "error");
+      }
+    }
+
+    if (els.btnExportNpy) {
+      els.btnExportNpy.addEventListener("click", () => downloadMotionExport("counterfactual", "npy"));
+    }
+    if (els.btnExportJson) {
+      els.btnExportJson.addEventListener("click", () => downloadMotionExport("counterfactual", "json"));
+    }
 
     els.btnResetCam.addEventListener("click", () => {
       state.camera.yaw = 0.68;

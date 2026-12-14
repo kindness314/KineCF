@@ -29,6 +29,18 @@
         <!-- 左侧参数面板 -->
         <aside class="inspector">
           <div class="inspector-group">
+            <h2 class="group-title">推理模式</h2>
+            <div class="field">
+              <label class="field-label" for="engine-mode-select">双模式引擎</label>
+              <select class="control-select" id="engine-mode-select">
+                <option value="zeroshot_cascade">模式 A · 零样本级联</option>
+                <option value="lora_unified">模式 B · 精调同底座</option>
+              </select>
+              <div class="route-hint" id="engine-route-hint">读取路由策略中…</div>
+            </div>
+          </div>
+
+          <div class="inspector-group">
             <h2 class="group-title">运动基线</h2>
             <div class="field">
               <label class="field-label" for="persona-select">个体画像</label>
@@ -112,12 +124,25 @@
               </label>
               <input class="range-slider" id="iv-strength" type="range" min="0.15" max="1.0" step="0.05" value="0.75">
             </div>
+
+            <div class="field">
+              <label class="field-label" for="iv-quality">优化步数档位 (DNO)</label>
+              <select class="control-select" id="iv-quality">
+                <option value="fast">快速预览 · 50 步</option>
+                <option value="balanced" selected>均衡推荐 · 150 步</option>
+                <option value="high">精细实验 · 250 步</option>
+              </select>
+            </div>
           </div>
 
           <div class="inspector-group">
             <div class="action-row">
               <button type="button" class="btn btn--primary" id="btn-run">运行推演</button>
               <button type="button" class="btn" id="btn-reset-cam">重置视角</button>
+            </div>
+            <div class="action-row" style="margin-top:8px">
+              <button type="button" class="btn btn--xs" id="btn-export-npy">导出 263维 .npy</button>
+              <button type="button" class="btn btn--xs" id="btn-export-json">导出评测 .json</button>
             </div>
           </div>
         </aside>
@@ -196,12 +221,14 @@
           <div class="bottom-bar">
             <div class="sub-tabs" role="tablist" aria-label="分析详情">
               <button type="button" class="sub-tab" role="tab" id="subtab-joints" aria-selected="true" data-subtab="joints">关节位移</button>
+              <button type="button" class="sub-tab" role="tab" id="subtab-physics" aria-selected="false" data-subtab="physics">物理与解剖</button>
               <button type="button" class="sub-tab" role="tab" id="subtab-trace" aria-selected="false" data-subtab="trace">调用日志</button>
             </div>
             <div class="summary-readout">
               <span class="readout-item">干预均差 <span class="num num--cf" id="m-iv-mean">--</span></span>
               <span class="readout-item">峰值 <span class="num num--cf" id="m-iv-peak">--</span></span>
               <span class="readout-item">未干预漂移 <span class="num num--factual" id="m-non-iv">--</span></span>
+              <span class="readout-item">隔离度 <span class="num" id="m-isolation">--</span></span>
               <span class="readout-item">根轨偏移 <span class="num" id="m-root-delta">--</span></span>
             </div>
           </div>
@@ -220,6 +247,22 @@
                 </thead>
                 <tbody id="joint-diff-tbody">
                   <tr><td colspan="5">运行推演后显示各关节实测位移。</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="sub-panel" id="subpanel-physics" hidden>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>物理 / 解剖学指标</th>
+                    <th>事实基准 (Factual)</th>
+                    <th>反事实结果 (CF)</th>
+                    <th>变化量 / 判定</th>
+                  </tr>
+                </thead>
+                <tbody id="physics-eval-tbody">
+                  <tr><td colspan="4">运行推演后显示物理合理性与关节角度对比。</td></tr>
                 </tbody>
               </table>
             </div>
@@ -259,6 +302,12 @@
             <div class="field">
               <label class="field-label" for="imu-file-input">数据文件</label>
               <input class="control-input control-file" id="imu-file-input" type="file" accept=".csv,.json,.npy,.npz">
+            </div>
+            <div class="field">
+              <label class="toggle-check">
+                <input type="checkbox" id="chk-imu-calib">
+                <span>启用 T-pose 静态标定（6-IMU 去重力/偏转）</span>
+              </label>
             </div>
             <button type="button" class="btn btn--primary" id="btn-upload-imu" style="width:100%">解析并注册画像</button>
           </div>
@@ -310,7 +359,25 @@
     <section class="view-panel" id="view-slots" role="tabpanel" aria-labelledby="tab-slots" hidden>
       <div class="app-frame">
         <div class="slots-body">
-          <h2 class="group-title">预留算法插槽状态</h2>
+          <h2 class="group-title">双模式互补引擎预设</h2>
+          <p class="group-hint">共用插槽 1（稀疏 IMU）与插槽 2（HumanML3D 263 维），按模式与干预类型自动路由（详见 docs/ARCHITECTURE.md）。</p>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>模式</th>
+                <th>核心底座</th>
+                <th>个性化冷启动</th>
+                <th>当前状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="modes-tbody">
+              <tr><td colspan="5">读取中…</td></tr>
+            </tbody>
+          </table>
+
+          <h2 class="group-title slots-section-title">预留算法插槽状态</h2>
           <p class="group-hint">各模块通过 backend/adapters/base.py 中的抽象基类解耦，替换真实模型无需改动前端。</p>
 
           <table class="data-table">
@@ -330,9 +397,10 @@
 
           <pre class="code-snippet"><code># 替换真实模型只需 3 步（无需修改 web/ 与 app.py）：
 # 1. 在 backend/adapters/ 下继承 backend/adapters/base.py 中对应 Base* 类并设置 mode = "real"
-# 2. 在 backend/registry.py 注册新适配器（如 IMU_ADAPTERS["pip"] = PIPReconstructor）
-# 3. 启动时指定环境变量切换：
-#    $env:IMU_ADAPTER_IMU="pip"; $env:IMU_ADAPTER_PERSONALIZE="smoodi"; python app.py</code></pre>
+# 2. 在 backend/registry.py 注册新适配器（如 PERSONALIZE_ADAPTERS["smoodi"] = SMooDiPersonalizedGenerator）
+# 3. 启动时指定双模式或单插槽环境变量切换：
+#    $env:KINE_ENGINE_MODE="zeroshot_cascade"   # 或 "lora_unified"
+#    $env:IMU_ADAPTER_IMU="pip"; python app.py</code></pre>
         </div>
       </div>
     </section>

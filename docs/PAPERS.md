@@ -63,7 +63,9 @@
 
 ---
 
-## 五、推荐落地拼接组合
+## 五、推荐落地拼接组合（双模式互补架构）
 
-- **方案 A（零样本演示最顺滑）**：`PIP/PNP` + `HumanML3D Bridge` + `SMooDi` + `SALAD / MotionCLR`
-- **方案 B（MDM 生态最统一、约束最精细）**：`PIP/PNP` + `HumanML3D Bridge` + `LoRA-MDM` + `DNO`
+详见 [docs/ARCHITECTURE.md](./ARCHITECTURE.md)。系统不再要求在 A/B 之间二选一，而是以已实装的 `HumanML3D (263 维)` 桥接层为纽带，将两条路线整合为**可切换、可互补的双模式**：
+
+- **模式 A · 零样本级联互补 (`zeroshot_cascade`)**：`PIP/PNP` + `HumanML3D Bridge` + `SMooDi`（零样本个性化事实生成 & 换人风格反事实）+ `SALAD / MotionCLR`（局部语义编辑）+ `DNO`（物理受限与避障反演编辑）——单段 6-IMU 即传即用，阶段一优先落地。
+- **模式 B · 精调同底座高保真 (`lora_unified`)**：由 `SMooDi` 离线伪样本扩增破解冷启动 → `LoRA-MDM` 个人微调 + `DNO` 统一 MDM 底座溯因优化——零跨模型分布偏移，阶段二与模式 A 形成定量对比与消融实验。

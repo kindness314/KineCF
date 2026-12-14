@@ -128,6 +128,14 @@ class PersonaProfile:
         }
 
 
+# DNO / 扩散优化步数档位预设（兼顾答辩实时预览与精细论文实验）
+QUALITY_PRESET_STEPS: Dict[str, int] = {
+    "fast": 50,
+    "balanced": 150,
+    "high": 250,
+}
+
+
 @dataclass
 class InterventionSpec:
     """反事实干预条件定义（控制变量：只改变此处指定的 1 个因素）。"""
@@ -146,6 +154,8 @@ class InterventionSpec:
     obstacle_x: float = 0.0
     obstacle_z: float = 1.65
     obstacle_radius: float = 0.42
+    quality_preset: str = "balanced"
+    dno_steps: int = 150
 
 
 @dataclass
@@ -182,9 +192,15 @@ class CounterfactualResult:
     obstacle: Optional[Dict[str, float]]
     metrics: Dict[str, Any]
     pipeline_trace: List[StageTrace]
+    engine_mode: str = "zeroshot_cascade"
+    routing_decision: Dict[str, Any] = field(default_factory=dict)
+    result_id: str = ""
 
     def to_payload(self) -> Dict[str, Any]:
         return {
+            "result_id": self.result_id,
+            "engine_mode": self.engine_mode,
+            "routing_decision": self.routing_decision,
             "prompt": self.prompt,
             "seed": self.seed,
             "persona": self.persona.to_public_dict(),
@@ -198,6 +214,8 @@ class CounterfactualResult:
                 "obstacle_x": self.intervention.obstacle_x,
                 "obstacle_z": self.intervention.obstacle_z,
                 "obstacle_radius": self.intervention.obstacle_radius,
+                "quality_preset": self.intervention.quality_preset,
+                "dno_steps": self.intervention.dno_steps,
             },
             "factual": self.factual_motion.to_payload(),
             "counterfactual": self.counterfactual_motion.to_payload(),
