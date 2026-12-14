@@ -375,13 +375,13 @@ select:focus-visible {
 
 /* 视口工具栏 */
 .stage-toolbar {
-  height: 42px;
-  padding: 0 16px;
+  min-height: 42px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   flex-wrap: wrap;
 }
 
@@ -389,7 +389,8 @@ select:focus-visible {
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
+  flex-wrap: wrap;
 }
 
 .segmented {

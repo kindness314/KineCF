@@ -53,361 +53,15 @@
     };
   }
 
-  /**
-   * 3D 透视骨架视口（浅色科研棚光风格：地面网格 + 阴影 + 坐标轴三向标 + 深度排序骨骼）
-   */
-  class SkeletonViewport {
-    constructor(canvas, cameraRef, onCameraChange) {
-      this.canvas = canvas;
-      this.ctx = canvas.getContext("2d");
-      this.camera = cameraRef;
-      this.onCameraChange = onCameraChange;
-      this.dragging = false;
-      this.lastX = 0;
-      this.lastY = 0;
-      this._bindPointer();
-    }
-
-    _bindPointer() {
-      const c = this.canvas;
-      c.addEventListener("pointerdown", (e) => {
-        this.dragging = true;
-        this.lastX = e.clientX;
-        this.lastY = e.clientY;
-        c.setPointerCapture(e.pointerId);
-      });
-      c.addEventListener("pointermove", (e) => {
-        if (!this.dragging) return;
-        const dx = e.clientX - this.lastX;
-        const dy = e.clientY - this.lastY;
-        this.lastX = e.clientX;
-        this.lastY = e.clientY;
-        this.camera.yaw -= dx * 0.009;
-        this.camera.pitch = Math.max(0.08, Math.min(1.25, this.camera.pitch + dy * 0.007));
-        if (this.onCameraChange) this.onCameraChange();
-      });
-      c.addEventListener("pointerup", () => {
-        this.dragging = false;
-      });
-      c.addEventListener("pointercancel", () => {
-        this.dragging = false;
-      });
-      c.addEventListener("wheel", (e) => {
-        e.preventDefault();
-        this.camera.dist = Math.max(2.0, Math.min(8.5, this.camera.dist + e.deltaY * 0.003));
-        if (this.onCameraChange) this.onCameraChange();
-      }, { passive: false });
-      c.addEventListener("dblclick", () => {
-        this.camera.yaw = 0.68;
-        this.camera.pitch = 0.26;
-        this.camera.dist = 4.15;
-        if (this.onCameraChange) this.onCameraChange();
-      });
-    }
-
-    _ensureSize() {
-      const rect = this.canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(10, Math.round(rect.width * dpr));
-      const h = Math.max(10, Math.round(rect.height * dpr));
-      if (this.canvas.width !== w || this.canvas.height !== h) {
-        this.canvas.width = w;
-        this.canvas.height = h;
-      }
-      return { w: rect.width, h: rect.height, dpr };
-    }
-
-    project(pt, w, h) {
-      const { yaw, pitch, dist, targetY } = this.camera;
-      const x0 = pt[0];
-      const y0 = pt[1] - targetY;
-      const z0 = pt[2];
-
-      const cy = Math.cos(yaw);
-      const sy = Math.sin(yaw);
-      const x1 = cy * x0 - sy * z0;
-      const z1 = sy * x0 + cy * z0;
-
-      const cp = Math.cos(pitch);
-      const sp = Math.sin(pitch);
-      const y2 = cp * y0 - sp * z1;
-      const z2 = sp * y0 + cp * z1;
-
-      const camZ = z2 + dist;
-      if (camZ <= 0.2) return null;
-
-      const focal = Math.min(w, h) * 1.24;
-      const sx = w * 0.5 + (x1 * focal) / camZ;
-      const sy2 = h * 0.54 - (y2 * focal) / camZ;
-      return { x: sx, y: sy2, depth: camZ, scale: focal / camZ };
-    }
-
-    render(options) {
-      const { w, h, dpr } = this._ensureSize();
-      const ctx = this.ctx;
-      const colors = readThemeColors();
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.fillStyle = colors.bg;
-      ctx.fillRect(0, 0, w, h);
-
-      this._drawFloorGrid(ctx, w, h, colors);
-
-      if (options.obstacle) {
-        this._drawObstacle(ctx, w, h, options.obstacle, colors);
-      }
-
-      if (options.showTrail) {
-        if (options.primaryTrail) {
-          this._drawTrail(ctx, w, h, options.primaryTrail, options.primaryColor, 2.0, false);
-        }
-        if (options.secondaryTrail) {
-          this._drawTrail(ctx, w, h, options.secondaryTrail, options.secondaryColor, 2.4, true);
-        }
-      }
-
-      if (options.ghostSkeleton) {
-        this._drawSkeleton(
-          ctx,
-          w,
-          h,
-          options.ghostSkeleton.joints,
-          options.ghostSkeleton.edges,
-          options.ghostSkeleton.color,
-          null,
-          0.32,
-          null,
-          colors.shadow
-        );
-      }
-
-      if (options.skeleton) {
-        this._drawSkeleton(
-          ctx,
-          w,
-          h,
-          options.skeleton.joints,
-          options.skeleton.edges,
-          options.skeleton.color,
-          options.skeleton.highlightSet,
-          1.0,
-          colors.intervened,
-          colors.shadow
-        );
-      }
-
-      this._drawAxisGizmo(ctx, h, colors);
-      ctx.restore();
-    }
-
-    _drawFloorGrid(ctx, w, h, colors) {
-      const half = 2.5;
-      const step = 0.5;
-      ctx.lineWidth = 1;
-
-      for (let v = -half; v <= half + 1e-6; v += step) {
-        const isCenter = Math.abs(v) < 1e-4;
-        ctx.strokeStyle = isCenter ? colors.axis : colors.grid;
-
-        const a = this.project([v, 0, -half], w, h);
-        const b = this.project([v, 0, half], w, h);
-        if (a && b) {
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
-        }
-
-        const c = this.project([-half, 0, v], w, h);
-        const d = this.project([half, 0, v], w, h);
-        if (c && d) {
-          ctx.beginPath();
-          ctx.moveTo(c.x, c.y);
-          ctx.lineTo(d.x, d.y);
-          ctx.stroke();
-        }
-      }
-    }
-
-    _drawAxisGizmo(ctx, h, colors) {
-      const ox = 28;
-      const oy = h - 26;
-      const len = 18;
-      const { yaw, pitch } = this.camera;
-      const cy = Math.cos(yaw);
-      const sy = Math.sin(yaw);
-      const cp = Math.cos(pitch);
-      const sp = Math.sin(pitch);
-
-      const axes = [
-        { v: [1, 0, 0], label: "X", color: "#b91c1c" },
-        { v: [0, 1, 0], label: "Y", color: "#15803d" },
-        { v: [0, 0, 1], label: "Z", color: "#1d4ed8" },
-      ];
-
-      ctx.save();
-      ctx.font = "10px Consolas, monospace";
-      ctx.lineWidth = 1.5;
-      for (const a of axes) {
-        const x1 = cy * a.v[0] - sy * a.v[2];
-        const z1 = sy * a.v[0] + cy * a.v[2];
-        const y2 = cp * a.v[1] - sp * z1;
-        const ex = ox + x1 * len;
-        const ey = oy - y2 * len;
-        ctx.strokeStyle = a.color;
-        ctx.beginPath();
-        ctx.moveTo(ox, oy);
-        ctx.lineTo(ex, ey);
-        ctx.stroke();
-        ctx.fillStyle = colors.muted;
-        ctx.fillText(a.label, ex + 2, ey + 3);
-      }
-      ctx.restore();
-    }
-
-    _drawTrail(ctx, w, h, pts, color, lineWidth, dashed) {
-      if (!pts || pts.length < 2) return;
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth;
-      ctx.globalAlpha = 0.78;
-      if (dashed) ctx.setLineDash([5, 3]);
-      ctx.beginPath();
-      let started = false;
-      for (const p of pts) {
-        const sp = this.project([p[0], 0.012, p[2]], w, h);
-        if (!sp) continue;
-        if (!started) {
-          ctx.moveTo(sp.x, sp.y);
-          started = true;
-        } else {
-          ctx.lineTo(sp.x, sp.y);
-        }
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    _drawObstacle(ctx, w, h, obs, colors) {
-      const segs = 28;
-      const hObs = 1.05;
-      const bottom = [];
-      const top = [];
-      for (let i = 0; i <= segs; i++) {
-        const a = (i / segs) * Math.PI * 2;
-        const x = obs.x + Math.cos(a) * obs.radius;
-        const z = obs.z + Math.sin(a) * obs.radius;
-        bottom.push(this.project([x, 0.01, z], w, h));
-        top.push(this.project([x, hObs, z], w, h));
-      }
-
-      ctx.save();
-      ctx.strokeStyle = colors.obstacle;
-      ctx.fillStyle = colors.obstacle;
-      ctx.lineWidth = 1.5;
-
-      const drawRing = (ring, fillAlpha) => {
-        ctx.beginPath();
-        let started = false;
-        for (const p of ring) {
-          if (!p) continue;
-          if (!started) {
-            ctx.moveTo(p.x, p.y);
-            started = true;
-          } else {
-            ctx.lineTo(p.x, p.y);
-          }
-        }
-        ctx.closePath();
-        if (fillAlpha > 0) {
-          ctx.globalAlpha = fillAlpha;
-          ctx.fill();
-        }
-        ctx.globalAlpha = 0.78;
-        ctx.stroke();
-      };
-
-      drawRing(bottom, 0.12);
-      drawRing(top, 0.06);
-      ctx.globalAlpha = 0.45;
-      for (let i = 0; i < segs; i += 7) {
-        if (bottom[i] && top[i]) {
-          ctx.beginPath();
-          ctx.moveTo(bottom[i].x, bottom[i].y);
-          ctx.lineTo(top[i].x, top[i].y);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-
-    _drawSkeleton(ctx, w, h, joints, edges, baseColor, highlightSet, alpha, highlightColor, shadowColor) {
-      if (!joints || !edges) return;
-      const projected = joints.map((pt) => this.project(pt, w, h));
-
-      // 柔和地面投影
-      ctx.save();
-      ctx.strokeStyle = shadowColor;
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = "round";
-      for (const [u, v] of edges) {
-        const su = this.project([joints[u][0], 0.004, joints[u][2]], w, h);
-        const sv = this.project([joints[v][0], 0.004, joints[v][2]], w, h);
-        if (su && sv) {
-          ctx.beginPath();
-          ctx.moveTo(su.x, su.y);
-          ctx.lineTo(sv.x, sv.y);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-
-      const sortedEdges = edges
-        .map(([u, v]) => {
-          const pu = projected[u];
-          const pv = projected[v];
-          if (!pu || !pv) return null;
-          const isHi = highlightSet && (highlightSet.has(u) || highlightSet.has(v));
-          return { u, v, pu, pv, depth: (pu.depth + pv.depth) * 0.5, isHi };
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.depth - a.depth);
-
-      ctx.save();
-      ctx.lineCap = "round";
-      for (const seg of sortedEdges) {
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = seg.isHi && highlightColor ? highlightColor : baseColor;
-        ctx.lineWidth = seg.isHi ? 4.4 : 3.4;
-        ctx.beginPath();
-        ctx.moveTo(seg.pu.x, seg.pu.y);
-        ctx.lineTo(seg.pv.x, seg.pv.y);
-        ctx.stroke();
-      }
-
-      // 关节点圆点（白底描边增强清晰度）
-      for (let i = 0; i < projected.length; i++) {
-        const p = projected[i];
-        if (!p) continue;
-        const isHi = highlightSet && highlightSet.has(i);
-        const color = isHi && highlightColor ? highlightColor : baseColor;
-        const r = i === 15 ? 6.2 : isHi ? 4.6 : 3.2;
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (i !== 15 && alpha > 0.5) {
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-  }
+  const {
+    CAM_PRESETS,
+    CAM_SHORTCUT_KEYS,
+    getCameraBasis,
+    createCameraFromPreset,
+    syncCameraPivotFromForward,
+    syncCameraPosFromOrbit,
+    SkeletonViewport,
+  } = window.KineViewer3D;
 
   const state = {
     view: "workbench",
@@ -426,8 +80,12 @@
     speed: 1.0,
     overlayMode: false,
     showTrail: true,
-    camera: { yaw: 0.68, pitch: 0.26, dist: 4.15, targetY: 0.90 },
-    imuCamera: { yaw: 0.68, pitch: 0.26, dist: 4.0, targetY: 0.90 },
+    followPelvis: true,
+    cameraPreset: "iso_fl",
+    camera: createCameraFromPreset("iso_fl"),
+    imuCamera: createCameraFromPreset("iso_fl"),
+    keysDown: new Set(),
+    lastPelvis: null,
     lastTick: 0,
     frameAccum: 0,
   };
@@ -474,7 +132,9 @@
     btnExportJson: document.getElementById("btn-export-json"),
     btnModeSplit: document.getElementById("btn-mode-split"),
     btnModeOverlay: document.getElementById("btn-mode-overlay"),
+    camPresetBtns: document.querySelectorAll(".cam-preset-btn"),
     chkTrail: document.getElementById("chk-trail"),
+    chkFollow: document.getElementById("chk-follow"),
     viewportGrid: document.getElementById("viewport-grid"),
     leftVpTitle: document.getElementById("left-vp-title"),
     leftVpMeta: document.getElementById("left-vp-meta"),
@@ -838,6 +498,7 @@
       state.result = data;
       state.frameIdx = 0;
       state.frameAccum = 0;
+      state.lastPelvis = null;
 
       const maxFrame = Math.max(0, (data.factual?.num_frames || 1) - 1);
       els.frameSlider.max = String(maxFrame);
@@ -1062,8 +723,124 @@
     renderFrame();
   }
 
+  function getCurrentPelvis() {
+    if (state.view === "workbench" && state.result) {
+      const f = state.result.factual;
+      const idx = Math.max(0, Math.min(state.frameIdx, f.num_frames - 1));
+      const p = f.joints[idx]?.[0];
+      if (p) return [p[0], Math.max(0.4, p[1]), p[2]];
+    } else if (state.view === "imu" && state.imuPreview) {
+      const m = state.imuPreview;
+      const idx = state.imuFrameIdx % m.num_frames;
+      const p = m.joints[idx]?.[0];
+      if (p) return [p[0], Math.max(0.4, p[1]), p[2]];
+    }
+    return [0, 0.90, 0];
+  }
+
+  function isFlyKeyActive() {
+    return (
+      state.keysDown.has("KeyW") ||
+      state.keysDown.has("KeyA") ||
+      state.keysDown.has("KeyS") ||
+      state.keysDown.has("KeyD") ||
+      state.keysDown.has("KeyQ") ||
+      state.keysDown.has("KeyE")
+    );
+  }
+
+  function shortestAngleLerp(from, to, t) {
+    let diff = ((to - from + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    return from + diff * t;
+  }
+
+  function updateFreeCamera(cam, dt) {
+    const flying = isFlyKeyActive();
+    if (flying) {
+      cam.animGoal = null;
+      const boost = state.keysDown.has("ShiftLeft") || state.keysDown.has("ShiftRight") ? 2.4 : 1.0;
+      const speed = 2.4 * boost * dt;
+      const { fwd, right } = getCameraBasis(cam.yaw, cam.pitch);
+
+      let mf = 0;
+      let mr = 0;
+      let mu = 0;
+      if (state.keysDown.has("KeyW")) mf += 1;
+      if (state.keysDown.has("KeyS")) mf -= 1;
+      if (state.keysDown.has("KeyD")) mr += 1;
+      if (state.keysDown.has("KeyA")) mr -= 1;
+      if (state.keysDown.has("KeyE")) mu += 1;
+      if (state.keysDown.has("KeyQ")) mu -= 1;
+
+      cam.pos[0] += (fwd[0] * mf + right[0] * mr) * speed;
+      cam.pos[1] = Math.max(0.08, cam.pos[1] + (fwd[1] * mf + mu) * speed);
+      cam.pos[2] += (fwd[2] * mf + right[2] * mr) * speed;
+      syncCameraPivotFromForward(cam);
+      els.camPresetBtns.forEach((b) => b.setAttribute("aria-pressed", "false"));
+      return true;
+    }
+
+    if (cam.animGoal) {
+      const g = cam.animGoal;
+      const t = 1.0 - Math.exp(-11.0 * dt);
+      for (let k = 0; k < 3; k++) {
+        cam.pos[k] += (g.pos[k] - cam.pos[k]) * t;
+        cam.pivot[k] += (g.pivot[k] - cam.pivot[k]) * t;
+      }
+      cam.yaw = shortestAngleLerp(cam.yaw, g.yaw, t);
+      cam.pitch += (g.pitch - cam.pitch) * t;
+      cam.dist += (g.dist - cam.dist) * t;
+
+      const posErr = Math.hypot(g.pos[0] - cam.pos[0], g.pos[1] - cam.pos[1], g.pos[2] - cam.pos[2]);
+      if (posErr < 0.008 && Math.abs(g.pitch - cam.pitch) < 0.004) {
+        cam.pos = [...g.pos];
+        cam.pivot = [...g.pivot];
+        cam.yaw = g.yaw;
+        cam.pitch = g.pitch;
+        cam.dist = g.dist;
+        cam.animGoal = null;
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  function startFocusAnimation(cam, presetName = null) {
+    const pelvis = getCurrentPelvis();
+    let yaw = cam.yaw;
+    let pitch = cam.pitch;
+    let dist = Math.max(2.2, Math.min(4.6, cam.dist));
+    let pivotY = pelvis[1];
+
+    if (presetName && CAM_PRESETS[presetName]) {
+      const p = CAM_PRESETS[presetName];
+      yaw = p.yaw;
+      pitch = p.pitch;
+      dist = p.dist;
+      pivotY = p.pivotY;
+    } else if (Math.abs(pitch) > 1.2) {
+      pitch = -0.25;
+    }
+
+    const { fwd } = getCameraBasis(yaw, pitch);
+    const pivot = [pelvis[0], pivotY, pelvis[2]];
+    cam.animGoal = {
+      pivot,
+      pos: [
+        pivot[0] - fwd[0] * dist,
+        Math.max(0.15, pivot[1] - fwd[1] * dist),
+        pivot[2] - fwd[2] * dist,
+      ],
+      yaw,
+      pitch,
+      dist,
+    };
+  }
+
   function renderFrame() {
     const colors = readThemeColors();
+    const flying = isFlyKeyActive();
 
     if (state.view === "workbench" && state.result) {
       const f = state.result.factual;
@@ -1074,12 +851,33 @@
       const cJoints = c.joints[idx];
       const hiSet = new Set(state.result.intervened_joint_indices || []);
 
+      // 平滑随动（Dolly Delta）：循环回绕与拖动时间轴时同步回退位移，彻底杜绝镜头越漂越远
+      if (fJoints && fJoints[0]) {
+        const curP = fJoints[0];
+        if (state.followPelvis && state.lastPelvis) {
+          const dx = curP[0] - state.lastPelvis[0];
+          const dz = curP[2] - state.lastPelvis[2];
+          state.camera.pos[0] += dx;
+          state.camera.pos[2] += dz;
+          state.camera.pivot[0] += dx;
+          state.camera.pivot[2] += dz;
+          if (state.camera.animGoal) {
+            state.camera.animGoal.pos[0] += dx;
+            state.camera.animGoal.pos[2] += dz;
+            state.camera.animGoal.pivot[0] += dx;
+            state.camera.animGoal.pivot[2] += dz;
+          }
+        }
+        state.lastPelvis = [curP[0], curP[1], curP[2]];
+      }
+
       const fTrail = f.joints.map((fr) => fr[0]);
       const cTrail = c.joints.map((fr) => fr[0]);
 
       if (state.overlayMode) {
         els.leftVpTitle.textContent = "同屏叠加（蓝：事实 / 橙红：干预部位）";
         vpFactual.render({
+          isFlying: flying,
           showTrail: state.showTrail,
           primaryTrail: fTrail,
           primaryColor: colors.factual,
@@ -1092,12 +890,14 @@
       } else {
         els.leftVpTitle.textContent = "事实基准 (Factual)";
         vpFactual.render({
+          isFlying: flying,
           showTrail: state.showTrail,
           primaryTrail: fTrail,
           primaryColor: colors.factual,
           skeleton: { joints: fJoints, edges: f.edges, color: colors.factual, highlightSet: null },
         });
         vpCf.render({
+          isFlying: flying,
           showTrail: state.showTrail,
           primaryTrail: fTrail,
           primaryColor: colors.factual,
@@ -1118,6 +918,7 @@
       const m = state.imuPreview;
       const idx = state.imuFrameIdx % m.num_frames;
       vpImu.render({
+        isFlying: flying,
         showTrail: true,
         primaryTrail: m.joints.map((fr) => fr[0]),
         primaryColor: colors.factual,
@@ -1128,8 +929,16 @@
 
   function animationLoop(ts) {
     if (!state.lastTick) state.lastTick = ts;
-    const dt = Math.min(0.1, (ts - state.lastTick) / 1000.0);
+    const dt = Math.min(0.05, (ts - state.lastTick) / 1000.0);
     state.lastTick = ts;
+
+    let needsRender = false;
+    const activeCam = state.view === "imu" ? state.imuCamera : state.camera;
+    if (state.view === "workbench" || state.view === "imu") {
+      if (updateFreeCamera(activeCam, dt)) {
+        needsRender = true;
+      }
+    }
 
     if (state.playing) {
       if (state.view === "workbench" && state.result) {
@@ -1140,7 +949,7 @@
           const step = Math.floor(state.frameAccum);
           state.frameAccum -= step;
           state.frameIdx = (state.frameIdx + step) % total;
-          renderFrame();
+          needsRender = true;
         }
       } else if (state.view === "imu" && state.imuPreview) {
         const fps = state.imuPreview.fps || 20;
@@ -1149,11 +958,12 @@
           const step = Math.floor(state.frameAccum);
           state.frameAccum -= step;
           state.imuFrameIdx = (state.imuFrameIdx + step) % state.imuPreview.num_frames;
-          renderFrame();
+          needsRender = true;
         }
       }
     }
 
+    if (needsRender) renderFrame();
     window.requestAnimationFrame(animationLoop);
   }
 
@@ -1259,12 +1069,29 @@
       els.btnExportJson.addEventListener("click", () => downloadMotionExport("counterfactual", "json"));
     }
 
-    els.btnResetCam.addEventListener("click", () => {
-      state.camera.yaw = 0.68;
-      state.camera.pitch = 0.26;
-      state.camera.dist = 4.15;
+    function applyCameraPreset(presetName) {
+      state.cameraPreset = presetName;
+      const cam = state.view === "imu" ? state.imuCamera : state.camera;
+      startFocusAnimation(cam, presetName);
+      els.camPresetBtns.forEach((b) => {
+        b.setAttribute("aria-pressed", b.dataset.camPreset === presetName ? "true" : "false");
+      });
       renderFrame();
+    }
+
+    els.camPresetBtns.forEach((btn) => {
+      btn.addEventListener("click", () => applyCameraPreset(btn.dataset.camPreset));
     });
+
+    els.btnResetCam.addEventListener("click", () => applyCameraPreset("iso_fl"));
+
+    if (els.chkFollow) {
+      els.chkFollow.addEventListener("change", () => {
+        state.followPelvis = els.chkFollow.checked;
+        state.lastPelvis = null;
+        renderFrame();
+      });
+    }
 
     els.btnModeSplit.addEventListener("click", () => {
       state.overlayMode = false;
@@ -1309,9 +1136,23 @@
     els.btnUploadImu.addEventListener("click", uploadImuFile);
 
     window.addEventListener("resize", () => renderFrame());
+    window.addEventListener("blur", () => state.keysDown.clear());
+    window.addEventListener("keyup", (e) => {
+      state.keysDown.delete(e.code);
+    });
     window.addEventListener("keydown", (e) => {
       if (e.target && ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
-      if (e.code === "Space") {
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"].includes(e.code)) {
+        state.keysDown.add(e.code);
+        return;
+      }
+      if (e.code === "KeyF") {
+        e.preventDefault();
+        const cam = state.view === "imu" ? state.imuCamera : state.camera;
+        startFocusAnimation(cam, null);
+      } else if (CAM_SHORTCUT_KEYS[e.code]) {
+        applyCameraPreset(CAM_SHORTCUT_KEYS[e.code]);
+      } else if (e.code === "Space") {
         e.preventDefault();
         state.playing = !state.playing;
         syncPlayIcon();
@@ -1324,9 +1165,27 @@
   }
 
   async function init() {
-    vpFactual = new SkeletonViewport(document.getElementById("canvas-factual"), state.camera, renderFrame);
-    vpCf = new SkeletonViewport(document.getElementById("canvas-cf"), state.camera, renderFrame);
-    vpImu = new SkeletonViewport(document.getElementById("canvas-imu-preview"), state.imuCamera, renderFrame);
+    const onWorkbenchCameraDrag = (clearPreset, dragMode) => {
+      if (dragMode === "focus") {
+        startFocusAnimation(state.camera, "iso_fl");
+        els.camPresetBtns.forEach((b) => b.setAttribute("aria-pressed", b.dataset.camPreset === "iso_fl" ? "true" : "false"));
+        return;
+      }
+      if (clearPreset) {
+        els.camPresetBtns.forEach((b) => b.setAttribute("aria-pressed", "false"));
+      }
+      renderFrame();
+    };
+    const onImuCameraDrag = (_clearPreset, dragMode) => {
+      if (dragMode === "focus") {
+        startFocusAnimation(state.imuCamera, "iso_fl");
+        return;
+      }
+      renderFrame();
+    };
+    vpFactual = new SkeletonViewport(document.getElementById("canvas-factual"), state.camera, onWorkbenchCameraDrag);
+    vpCf = new SkeletonViewport(document.getElementById("canvas-cf"), state.camera, onWorkbenchCameraDrag);
+    vpImu = new SkeletonViewport(document.getElementById("canvas-imu-preview"), state.imuCamera, onImuCameraDrag);
 
     bindEvents();
     syncPlayIcon();

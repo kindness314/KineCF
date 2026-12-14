@@ -157,9 +157,23 @@
                 <button type="button" class="seg-btn" id="btn-mode-split" aria-pressed="true">双屏对比</button>
                 <button type="button" class="seg-btn" id="btn-mode-overlay" aria-pressed="false">同屏叠加</button>
               </div>
+              <div class="segmented" role="group" aria-label="多角度机位预设">
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="iso_fl" title="左前 45° 机位（快捷键 1）" aria-pressed="true">左前</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="iso_fr" title="右前 45° 机位（快捷键 2）" aria-pressed="false">右前</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="front" title="正面机位（快捷键 3）" aria-pressed="false">正面</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="back" title="背面追尾机位（快捷键 4）" aria-pressed="false">背面</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="left" title="左侧矢状面机位（快捷键 5）" aria-pressed="false">左侧</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="right" title="右侧矢状面机位（快捷键 6）" aria-pressed="false">右侧</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="top" title="高空俯视轨迹机位（快捷键 7）" aria-pressed="false">俯视</button>
+                <button type="button" class="seg-btn cam-preset-btn" data-cam-preset="low_knee" title="下肢低机位特写（快捷键 8）" aria-pressed="false">特写</button>
+              </div>
               <label class="toggle-check">
                 <input type="checkbox" id="chk-trail" checked>
                 <span>地面轨迹</span>
+              </label>
+              <label class="toggle-check">
+                <input type="checkbox" id="chk-follow" checked>
+                <span>镜头跟随</span>
               </label>
             </div>
             <div class="toolbar-right">
@@ -178,7 +192,7 @@
               </div>
               <div class="canvas-box">
                 <canvas class="viewport-canvas" id="canvas-factual" aria-label="事实基准三维骨架"></canvas>
-                <span class="vp-footnote">拖拽旋转 / 滚轮缩放 / 双击复原</span>
+                <span class="vp-footnote">右键环顾 + WASD/QE 飞行 (Shift 加速) · 左键绕转 · 中键平移 · F 聚焦</span>
               </div>
             </div>
 
@@ -406,6 +420,7 @@
     </section>
   </main>
 
+  <script src="./viewer3d.js" defer></script>
   <script src="./app.js" defer></script>
 </body>
 </html>
